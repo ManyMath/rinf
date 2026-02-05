@@ -4,9 +4,38 @@ use crate::tool::{
   check_internet_connection, generate_dart_code, load_verified_rinf_config,
   provide_server_command, read_publish_to, watch_and_generate_dart_code,
 };
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
+use serde::{Deserialize, Serialize};
 use std::env::current_dir;
 use std::path::Path;
+
+/// Target platform for web builds
+#[derive(Clone, Copy, Debug, ValueEnum, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WebTarget {
+  /// Standard web application (default)
+  #[value(name = "standard")]
+  Standard,
+
+  /// Browser extension (Manifest V3 compatible)
+  #[value(name = "extension")]
+  Extension,
+}
+
+impl Default for WebTarget {
+  fn default() -> Self {
+    WebTarget::Standard
+  }
+}
+
+impl std::fmt::Display for WebTarget {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    match self {
+      WebTarget::Standard => write!(f, "standard"),
+      WebTarget::Extension => write!(f, "extension"),
+    }
+  }
+}
 
 #[derive(Parser)]
 #[command(about = "CLI tool for building apps using Rust in Flutter")]
@@ -32,6 +61,10 @@ enum CliCommand {
     /// Build in release mode
     #[arg(short, long)]
     release: bool,
+
+    /// Target platform for web build (standard or extension)
+    #[arg(long, value_enum, default_value = "standard")]
+    target: WebTarget,
   },
   /// Get full `flutter run` command with web headers
   Server {
@@ -72,8 +105,8 @@ pub fn run_command() -> Result<(), SetupError> {
         println!("Dart signal classes were generated successfully 🎉");
       }
     }
-    CliCommand::Wasm { release } => {
-      build_webassembly(&root_dir, release, is_internet_connected)?;
+    CliCommand::Wasm { release, target } => {
+      build_webassembly(&root_dir, release, target, is_internet_connected)?;
       dimmedln!("To get the Flutter web server command, run `rinf server`");
       println!("The WebAssembly module has been built to `web/pkg` 🎉");
     }

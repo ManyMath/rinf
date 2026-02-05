@@ -15,50 +15,56 @@ bool wasAlreadyLoaded = false;
 final rinfBindingsObject = globalContext['rinfBindings'] as JSObject;
 final wasmBindingsObject = globalContext['wasmBindings'] as JSObject;
 
+bool get isExtensionContext {
+  final protocol = window.location.protocol;
+  return protocol.startsWith('chrome-extension') ||
+         protocol.startsWith('moz-extension') ||
+         protocol.startsWith('safari-web-extension');
+}
+
 Future<void> loadJsFile() async {
-  // When Dart performs hot restart,
-  // the `rinfBindings` JavaScript object is already defined
-  // as a global JavaScript variable.
+  // On hot restart, rinfBindings is already defined
   wasAlreadyLoaded = globalContext.hasProperty('rinfBindings'.toJS).toDart;
 
-  // Stop loading if it already has been done.
   if (wasAlreadyLoaded) {
     return;
   }
 
-  // Create the namespace JavaScript object.
-  // This namespace object is used by Rust
-  // to call functions defined in Dart.
   globalContext['rinfBindings'] = JSObject();
 
-  // Prepare to await the module load.
   final loadCompleter = Completer<void>();
   rinfBindingsObject['completeRinfLoad'] = (() {
     loadCompleter.complete();
   }).toJS;
 
-  // Get the domain and the base path.
-  // Flutter app doesn't always have the top-level path of the domain.
-  // Sometimes, the flutter app might be placed in a lower path.
+  // Handle Flutter apps in subdirectories
   final baseHref = Uri.base;
   final path = jsLibPath ?? 'pkg/hub.js';
   final fullUrl = baseHref.resolve(path);
 
-  // Insert the script element into the document head.
-  // This will load the webassembly module.
   final scriptElement = HTMLScriptElement();
   scriptElement.type = 'module';
-  scriptElement.innerHTML =
-      '''
+
+  if (isExtensionContext) {
+    final loaderPath = fullUrl.toString().replaceAll('.js', '_loader.js');
+    scriptElement.src = loaderPath;
+
+    scriptElement.onerror = ((event) {
+      print('[Rinf] Failed to load WASM loader: $loaderPath');
+      print('[Rinf] Generate with: rinf wasm --target extension');
+    }).toJS;
+  } else {
+    scriptElement.innerHTML =
+        '''
 import init, * as wasmBindings from "$fullUrl";
 globalThis.wasmBindings = wasmBindings;
 await init();
 rinfBindings.completeRinfLoad();
 delete rinfBindings.completeRinfLoad;
 '''
-          .toJS;
-  document.head!.append(scriptElement);
+            .toJS;
+  }
 
-  // Await for the module to load.
+  document.head!.append(scriptElement);
   await loadCompleter.future;
 }

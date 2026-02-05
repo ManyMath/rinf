@@ -1,11 +1,15 @@
 use crate::dimmedln;
-use crate::tool::{CaptureError, SetupError};
+use crate::tool::{CaptureError, SetupError, WebTarget};
 use std::path::Path;
 use std::process::Command;
+
+/// WASM loader template for CSP-compliant loading
+const WASM_LOADER_TEMPLATE: &str = include_str!("../templates/wasm_loader.js");
 
 pub fn build_webassembly(
   root_dir: &Path,
   is_release_mode: bool,
+  web_target: WebTarget,
   is_internet_connected: bool,
 ) -> Result<(), SetupError> {
   let total_steps = 3;
@@ -40,7 +44,7 @@ pub fn build_webassembly(
     step,
     total_steps
   );
-  compile_wasm(root_dir, is_release_mode)?;
+  compile_wasm(root_dir, is_release_mode, web_target)?;
 
   Ok(())
 }
@@ -76,6 +80,7 @@ fn install_wasm_toolchain() -> Result<(), SetupError> {
 fn compile_wasm(
   root_dir: &Path,
   is_release_mode: bool,
+  web_target: WebTarget,
 ) -> Result<(), SetupError> {
   let out_path = root_dir.join("web").join("pkg");
   let out_string = out_path
@@ -117,6 +122,29 @@ fn compile_wasm(
     )
     .output()?
     .capture_err()?;
+
+  // Generate external loader for extension target
+  if web_target == WebTarget::Extension {
+    generate_external_loader(&out_path, "hub")?;
+    println!("Generated external WASM loader for CSP compliance");
+  }
+
+  Ok(())
+}
+
+/// Creates CSP-compliant external WASM loader for browser extensions.
+pub(crate) fn generate_external_loader(
+  out_path: &Path,
+  module_name: &str,
+) -> Result<(), SetupError> {
+  let version = env!("CARGO_PKG_VERSION");
+
+  let content = WASM_LOADER_TEMPLATE
+    .replace("{{VERSION}}", version)
+    .replace("{{MODULE_NAME}}", module_name);
+
+  let loader_path = out_path.join(format!("{}_loader.js", module_name));
+  std::fs::write(&loader_path, content)?;
 
   Ok(())
 }

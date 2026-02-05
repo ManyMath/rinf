@@ -7,6 +7,13 @@ mod server;
 mod template;
 mod webassembly;
 
+#[cfg(test)]
+mod config_tests;
+#[cfg(test)]
+mod entry_tests;
+#[cfg(test)]
+mod webassembly_tests;
+
 pub use common::*;
 pub use config::*;
 pub use entry::*;
